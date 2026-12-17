@@ -2,88 +2,174 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Fake News Detector</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fake News Detection — Explainable NLP Classifier</title>
   <style>
-    body {
-      font-family: Arial, sans-serif;
-      max-width: 600px;
-      margin: 40px auto;
-      padding: 0 20px;
+    :root {
+      color-scheme: light;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 2rem 1rem; }
+    .container { max-width: 860px; margin: 0 auto; display: grid; gap: 1.25rem; }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 1.25rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; }
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: #e0f2fe;
+      color: #0369a1;
     }
     textarea {
       width: 100%;
-      height: 150px;
-      font-size: 1rem;
-      padding: 10px;
+      min-height: 140px;
+      padding: 0.75rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font: inherit;
+      resize: vertical;
     }
     button {
-      margin-top: 10px;
-      padding: 10px 15px;
-      font-size: 1rem;
+      border: 0;
+      border-radius: 8px;
+      padding: 0.55rem 1rem;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      background: #0284c7;
+      color: #fff;
     }
-    .result {
-      margin-top: 20px;
-      padding: 15px;
-      border: 1px solid #ccc;
-      background: #f9f9f9;
+    button.ghost {
+      background: #fff;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
     }
-    .error {
-      color: red;
-      margin-top: 20px;
+    .bar-track {
+      height: 12px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 0.5rem 0;
     }
+    .bar-fill { height: 100%; transition: width 0.3s ease; }
+    .tokens { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.5rem; }
+    .token-real { background: #dcfce7; color: #166534; padding: 0.2rem 0.55rem; border-radius: 6px; font-size: 0.85rem; }
+    .token-fake { background: #fee2e2; color: #991b1b; padding: 0.2rem 0.55rem; border-radius: 6px; font-size: 0.85rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.55rem; border-bottom: 1px solid #e2e8f0; }
   </style>
 </head>
 <body>
-  <h1>Fake News Detector</h1>
+  <div class="container">
+    <div class="card">
+      <div class="row">
+        <div>
+          <h1 style="margin: 0 0 0.25rem; font-size: 1.5rem;">Fake News Detection</h1>
+          <p style="margin: 0; color: #475569;">NLP credibility scoring with token-level signal explainability</p>
+        </div>
+        <span id="modeBadge" class="badge">Checking engine...</span>
+      </div>
+    </div>
 
-  <form id="predict-form">
-    <textarea id="news-text" placeholder="Paste news content here..." required></textarea><br />
-    <button type="submit">Predict</button>
-  </form>
+    <div class="card" style="display: grid; gap: 0.85rem;">
+      <div class="row">
+        <strong>Article or Headline Text</strong>
+        <div style="display: flex; gap: 0.5rem;">
+          <button type="button" class="ghost" onclick="loadSample('real')">Load Real Sample</button>
+          <button type="button" class="ghost" onclick="loadSample('fake')">Load Fake Sample</button>
+        </div>
+      </div>
+      <textarea id="newsText" placeholder="Paste news headline or article body here..."></textarea>
+      <div>
+        <button type="button" onclick="analyzeText()">Analyze Credibility</button>
+      </div>
+    </div>
 
-  <div id="output"></div>
+    <div id="resultCard" class="card" style="display: none;">
+      <div class="row">
+        <h2 id="verdictTitle" style="margin: 0;"></h2>
+        <span id="confidenceText" class="badge"></span>
+      </div>
+      <div class="bar-track">
+        <div id="probBar" class="bar-fill"></div>
+      </div>
+      <p id="probDetails" style="margin: 0.25rem 0 0.75rem; color: #475569; font-size: 0.9rem;"></p>
+      <strong>Influential Signal Tokens</strong>
+      <div id="tokensBox" class="tokens"></div>
+    </div>
 
-  <!-- JavaScript -->
+    <div class="card">
+      <h2 style="margin: 0 0 0.75rem; font-size: 1.15rem;">Model Evaluation Benchmark</h2>
+      <table>
+        <thead>
+          <tr><th>Model</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1</th></tr>
+        </thead>
+        <tbody id="metricsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
   <script>
-    // Get elements
-    const form = document.getElementById('predict-form');
-    const textarea = document.getElementById('news-text');
-    const output = document.getElementById('output');
+    const SAMPLES = {
+      real: "According to a report published by the Central Bank and university researchers, inflation declined by 2.4 percent in the third quarter based on official Ministry of Finance data.",
+      fake: "SHOCKING HOAX EXPOSED!! Secret miracle cure banned by officials — unbelievable conspiracy confirmed by anonymous aliens!!"
+    };
 
-    // Handle form submission
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      output.innerHTML = 'Predicting...';
+    function loadSample(kind) {
+      document.getElementById("newsText").value = SAMPLES[kind];
+    }
 
-      // Send request to server
+    async function init() {
       try {
-        const response = await fetch('http://127.0.0.1:5000/predict', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: textarea.value }),
-        });
+        const h = await fetch("/health").then(r => r.json());
+        document.getElementById("modeBadge").textContent = "Engine: " + h.mode;
+      } catch {}
+      try {
+        const m = await fetch("/metrics").then(r => r.json());
+        const tbody = document.getElementById("metricsBody");
+        tbody.innerHTML = m.benchmarks.map(b =>
+          `<tr><td>${b.model}</td><td>${(b.accuracy*100).toFixed(1)}%</td><td>${(b.precision*100).toFixed(1)}%</td><td>${(b.recall*100).toFixed(1)}%</td><td>${(b.f1*100).toFixed(1)}%</td></tr>`
+        ).join("");
+      } catch {}
+    }
 
-        // Check if response is ok
-        if (!response.ok) {
-          const errorData = await response.json();
-          output.innerHTML = `<p class="error">Error: ${errorData.error || 'Prediction failed'}</p>`;
-          return;
-        }
+    async function analyzeText() {
+      const text = document.getElementById("newsText").value.trim();
+      if (!text) return;
+      const res = await fetch("/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text })
+      });
+      const data = await res.json();
+      const card = document.getElementById("resultCard");
+      card.style.display = "block";
+      const isReal = data.prediction === 1;
+      document.getElementById("verdictTitle").textContent = isReal ? "Likely Real News" : "Likely Fake / Clickbait";
+      document.getElementById("confidenceText").textContent = `${(data.confidence * 100).toFixed(1)}% confidence`;
+      const bar = document.getElementById("probBar");
+      bar.style.width = `${(data.prob_real * 100).toFixed(1)}%`;
+      bar.style.background = isReal ? "#16a34a" : "#dc2626";
+      document.getElementById("probDetails").textContent =
+        `P(Real) = ${(data.prob_real * 100).toFixed(1)}% · P(Fake) = ${(data.prob_fake * 100).toFixed(1)}% · Mode: ${data.mode}`;
+      const tokensBox = document.getElementById("tokensBox");
+      tokensBox.innerHTML = (data.top_tokens && data.top_tokens.length)
+        ? data.top_tokens.map(t => `<span class="token-${t.direction}">${t.token} (${t.direction})</span>`).join("")
+        : '<span style="color:#64748b;font-size:0.85rem;">No strong lexicon trigger tokens detected.</span>';
+    }
 
-        // Parse response
-        const data = await response.json();
-        output.innerHTML = `
-          <div class="result">
-            <strong>Result:</strong> ${data.prediction === 1 ? 'Real' : 'Fake'}<br />
-            <strong>Confidence:</strong> ${(data.prob_real * 100).toFixed(2)}% Real
-          </div>
-        `;
-      } catch (err) {
-        // Handle error
-        output.innerHTML = `<p class="error">Server error: ${err.message}</p>`;
-      }
-    });
+    init();
   </script>
 </body>
 </html>
