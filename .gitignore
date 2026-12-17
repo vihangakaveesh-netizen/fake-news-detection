@@ -1,0 +1,9 @@
+# model weights are too large for GitHub (about 418 MB)
+bert_model_cpu.pkl
+
+.venv/
+venv/
+__pycache__/
+*.pyc
+.env
+.vscode/
