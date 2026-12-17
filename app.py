@@ -2,6 +2,8 @@ import logging
 import math
 import os
 import re
+import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,9 @@ HF_MODEL_REPO = os.getenv("HF_MODEL_REPO", "").strip()
 model: Any = None
 tokenizer: Any = None
 engine_mode = "demo-heuristic"
+_latencies_ms: deque[float] = deque(maxlen=500)
+_total_predictions = 0
+MAX_TEXT_CHARS = 10_000
 
 FAKE_WEIGHTS = {
     "shocking": -1.4,
@@ -129,6 +134,13 @@ def _heuristic_predict(text: str) -> tuple[int, float]:
     return pred_class, float(prob_real)
 
 
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    return response
+
+
 @app.route("/", methods=["GET"])
 def home():
     return send_from_directory(str(BASE_DIR), "index.html")
@@ -143,9 +155,62 @@ def health():
     })
 
 
+def _percentile(values: list[float], pct: float) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    idx = min(len(ordered) - 1, max(0, int(math.ceil((pct / 100.0) * len(ordered))) - 1))
+    return round(ordered[idx], 2)
+
+
 @app.route("/metrics", methods=["GET"])
 def metrics():
-    return jsonify({"benchmarks": BENCHMARK_METRICS, "active_mode": engine_mode})
+    lat_list = list(_latencies_ms)
+    return jsonify({
+        "benchmarks": BENCHMARK_METRICS,
+        "active_mode": engine_mode,
+        "telemetry": {
+            "total_predictions": _total_predictions,
+            "p50_ms": _percentile(lat_list, 50),
+            "p95_ms": _percentile(lat_list, 95),
+        },
+    })
+
+
+def _score_single(text: str) -> dict[str, Any]:
+    global _total_predictions
+    start = time.perf_counter()
+    clean_text = text[:MAX_TEXT_CHARS]
+
+    if model is not None and tokenizer is not None:
+        import torch
+        import torch.nn.functional as F
+
+        inputs = tokenizer(clean_text, return_tensors="pt", padding=True, truncation=True, max_length=256)
+        with torch.no_grad():
+            outputs = model(**inputs)
+            probs = F.softmax(outputs.logits, dim=1).cpu().numpy()[0]
+            pred_class = int(probs.argmax())
+            prob_real = float(probs[1])
+    else:
+        pred_class, prob_real = _heuristic_predict(clean_text)
+
+    prob_fake = max(0.0, min(1.0, 1.0 - prob_real))
+    confidence = max(prob_real, prob_fake)
+    inference_ms = round((time.perf_counter() - start) * 1000, 2)
+    _latencies_ms.append(inference_ms)
+    _total_predictions += 1
+
+    return {
+        "prediction": pred_class,
+        "label": "Real" if pred_class == 1 else "Fake",
+        "prob_real": round(prob_real, 4),
+        "prob_fake": round(prob_fake, 4),
+        "confidence": round(confidence, 4),
+        "inference_ms": inference_ms,
+        "mode": engine_mode,
+        "top_tokens": _explain_tokens(clean_text),
+    }
 
 
 @app.route("/predict", methods=["POST"])
@@ -156,30 +221,42 @@ def predict():
     if not text:
         return jsonify({"error": "No text provided"}), 400
 
-    if model is not None and tokenizer is not None:
-        import torch
-        import torch.nn.functional as F
+    return jsonify(_score_single(text))
 
-        inputs = tokenizer(text, return_tensors="pt", padding=True, truncation=True, max_length=256)
-        with torch.no_grad():
-            outputs = model(**inputs)
-            probs = F.softmax(outputs.logits, dim=1).cpu().numpy()[0]
-            pred_class = int(probs.argmax())
-            prob_real = float(probs[1])
-    else:
-        pred_class, prob_real = _heuristic_predict(text)
 
-    prob_fake = max(0.0, min(1.0, 1.0 - prob_real))
-    confidence = max(prob_real, prob_fake)
+@app.route("/predict/batch", methods=["POST"])
+def predict_batch():
+    data = request.get_json(silent=True) or {}
+    texts = data.get("texts")
+    if not isinstance(texts, list) or len(texts) == 0:
+        return jsonify({"error": "Provide a non-empty 'texts' array"}), 400
+    if len(texts) > 50:
+        return jsonify({"error": "Batch size cannot exceed 50 items"}), 400
 
+    start = time.perf_counter()
+    results = []
+    for raw in texts:
+        t = str(raw or "").strip()
+        if not t:
+            continue
+        scored = _score_single(t)
+        results.append({"text": t[:120], **scored})
+
+    if not results:
+        return jsonify({"error": "All provided texts were empty"}), 400
+
+    real_count = sum(1 for r in results if r["prediction"] == 1)
+    avg_conf = round(sum(r["confidence"] for r in results) / len(results), 4)
     return jsonify({
-        "prediction": pred_class,
-        "label": "Real" if pred_class == 1 else "Fake",
-        "prob_real": round(prob_real, 4),
-        "prob_fake": round(prob_fake, 4),
-        "confidence": round(confidence, 4),
+        "results": results,
+        "summary": {
+            "total": len(results),
+            "real_count": real_count,
+            "fake_count": len(results) - real_count,
+            "avg_confidence": avg_conf,
+            "total_ms": round((time.perf_counter() - start) * 1000, 2),
+        },
         "mode": engine_mode,
-        "top_tokens": _explain_tokens(text),
     })
 
 

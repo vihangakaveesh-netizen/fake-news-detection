@@ -18,7 +18,9 @@ class FakeNewsAppTests(unittest.TestCase):
 
         m = self.client.get("/metrics")
         self.assertEqual(m.status_code, 200)
-        self.assertGreaterEqual(len(m.get_json()["benchmarks"]), 3)
+        body = m.get_json()
+        self.assertGreaterEqual(len(body["benchmarks"]), 3)
+        self.assertIn("telemetry", body)
 
     def test_predict_empty_returns_400(self) -> None:
         res = self.client.post("/predict", json={"text": ""})
@@ -31,6 +33,7 @@ class FakeNewsAppTests(unittest.TestCase):
         )
         self.assertEqual(fake_res.status_code, 200)
         self.assertEqual(fake_res.get_json()["prediction"], 0)
+        self.assertIn("inference_ms", fake_res.get_json())
 
         real_res = self.client.post(
             "/predict",
@@ -38,6 +41,26 @@ class FakeNewsAppTests(unittest.TestCase):
         )
         self.assertEqual(real_res.status_code, 200)
         self.assertEqual(real_res.get_json()["prediction"], 1)
+
+    def test_batch_predict_and_validation(self) -> None:
+        empty_res = self.client.post("/predict/batch", json={"texts": []})
+        self.assertEqual(empty_res.status_code, 400)
+
+        too_many = self.client.post("/predict/batch", json={"texts": ["hello"] * 51})
+        self.assertEqual(too_many.status_code, 400)
+
+        ok_res = self.client.post(
+            "/predict/batch",
+            json={
+                "texts": [
+                    "According to an official report published by researchers, growth reached 3 percent.",
+                    "SHOCKING HOAX!! Unbelievable secret conspiracy!!",
+                ]
+            },
+        )
+        self.assertEqual(ok_res.status_code, 200)
+        body = ok_res.get_json()
+        self.assertEqual(body["summary"]["total"], 2)
 
 
 if __name__ == "__main__":
