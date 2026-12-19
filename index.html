@@ -3,213 +3,282 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
   <title>Fake News Detection — Explainable NLP Classifier</title>
   <style>
     :root {
-      color-scheme: light;
+      --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #475569; --border: #e2e8f0;
+      --input-border: #cbd5e1; --accent: #0284c7; --accent-text: #ffffff;
+      --real: #16a34a; --fake: #dc2626; --real-bg: #dcfce7; --real-fg: #166534;
+      --fake-bg: #fee2e2; --fake-fg: #991b1b; --badge-bg: #e0f2fe; --badge-fg: #0369a1; --track: #e2e8f0;
       font-family: "Segoe UI", system-ui, sans-serif;
-      background: #f8fafc;
-      color: #0f172a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1220; --card: #131c2e; --text: #e2e8f0; --muted: #94a3b8; --border: #243049;
+        --input-border: #334155; --accent: #38bdf8; --accent-text: #04121f;
+        --real: #22c55e; --fake: #f87171; --real-bg: #12351f; --real-fg: #86efac;
+        --fake-bg: #3d1717; --fake-fg: #fca5a5; --badge-bg: #0c2a40; --badge-fg: #7dd3fc; --track: #243049;
+      }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 2rem 1rem; }
-    .container { max-width: 860px; margin: 0 auto; display: grid; gap: 1.25rem; }
-    .card {
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 12px;
-      padding: 1.25rem;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    }
-    .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; }
-    .badge {
-      display: inline-block;
-      padding: 0.2rem 0.6rem;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      background: #e0f2fe;
-      color: #0369a1;
-    }
-    textarea {
-      width: 100%;
-      min-height: 140px;
-      padding: 0.75rem;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      font: inherit;
-      resize: vertical;
-    }
-    button {
-      border: 0;
-      border-radius: 8px;
-      padding: 0.55rem 1rem;
-      font: inherit;
-      font-weight: 600;
-      cursor: pointer;
-      background: #0284c7;
-      color: #fff;
-    }
-    button.ghost {
-      background: #fff;
-      color: #0f172a;
-      border: 1px solid #cbd5e1;
-    }
-    .bar-track {
-      height: 12px;
-      background: #e2e8f0;
-      border-radius: 999px;
-      overflow: hidden;
-      margin: 0.5rem 0;
-    }
-    .bar-fill { height: 100%; transition: width 0.3s ease; }
-    .tokens { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.5rem; }
-    .token-real { background: #dcfce7; color: #166534; padding: 0.2rem 0.55rem; border-radius: 6px; font-size: 0.85rem; }
-    .token-fake { background: #fee2e2; color: #991b1b; padding: 0.2rem 0.55rem; border-radius: 6px; font-size: 0.85rem; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th, td { text-align: left; padding: 0.55rem; border-bottom: 1px solid #e2e8f0; }
+    body { margin: 0; padding: 1.5rem 1rem 3rem; background: var(--bg); color: var(--text); }
+    .container { max-width: 900px; margin: 0 auto; display: grid; gap: 1rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 1.25rem; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+    h1 { margin: 0 0 .25rem; font-size: clamp(1.3rem, 4vw, 1.75rem); }
+    h2 { margin: 0 0 .6rem; font-size: 1.1rem; }
+    .muted { color: var(--muted); font-size: .9rem; }
+    .row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
+    .badges { display: flex; flex-wrap: wrap; gap: .4rem; }
+    .badge { display: inline-block; padding: .2rem .65rem; border-radius: 999px; font-size: .78rem; font-weight: 600; background: var(--badge-bg); color: var(--badge-fg); }
+    textarea, input[type="url"] { width: 100%; padding: .75rem; border: 1px solid var(--input-border); border-radius: 8px; font: inherit; background: var(--card); color: var(--text); }
+    textarea { min-height: 130px; resize: vertical; }
+    button { border: 0; border-radius: 8px; padding: .55rem 1rem; font: inherit; font-weight: 600; cursor: pointer; background: var(--accent); color: var(--accent-text); }
+    button:disabled { opacity: .6; cursor: progress; }
+    button.ghost { background: transparent; color: var(--text); border: 1px solid var(--input-border); }
+    button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .6rem; }
+    .preset { text-align: left; padding: .7rem .8rem; font-weight: 500; line-height: 1.35; }
+    .preset small { display: block; font-weight: 700; margin-bottom: .2rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-size: .7rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .gauge { position: relative; height: 22px; background: var(--track); border-radius: 999px; overflow: hidden; display: flex; margin: .6rem 0 .3rem; }
+    .gauge .real { background: var(--real); transition: width .4s ease; }
+    .gauge .fake { background: var(--fake); transition: width .4s ease; }
+    .gauge-labels { display: flex; justify-content: space-between; font-size: .85rem; font-weight: 600; }
+    .tokens { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .5rem; }
+    .token { padding: .2rem .55rem; border-radius: 6px; font-size: .85rem; }
+    .token.real { background: var(--real-bg); color: var(--real-fg); }
+    .token.fake { background: var(--fake-bg); color: var(--fake-fg); }
+    .highlighted mark.real { background: var(--real-bg); color: var(--real-fg); border-radius: 3px; padding: 0 2px; }
+    .highlighted mark.fake { background: var(--fake-bg); color: var(--fake-fg); border-radius: 3px; padding: 0 2px; }
+    .highlighted { margin: .6rem 0; padding: .7rem; border: 1px dashed var(--border); border-radius: 8px; font-size: .92rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .error { color: var(--fake); font-size: .9rem; margin-top: .5rem; min-height: 1.1em; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    th, td { text-align: left; padding: .5rem; border-bottom: 1px solid var(--border); }
+    .url-row { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+    @media (max-width: 520px) { .url-row { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="card">
+  <main class="container">
+    <header class="card">
       <div class="row">
         <div>
-          <h1 style="margin: 0 0 0.25rem; font-size: 1.5rem;">Fake News Detection</h1>
-          <p style="margin: 0; color: #475569;">NLP credibility scoring with token-level signal explainability</p>
+          <h1>Fake News Detection</h1>
+          <p class="muted" style="margin:0">NLP credibility scoring with token-level explainability</p>
         </div>
-        <span id="modeBadge" class="badge">Checking engine...</span>
+        <div class="badges" aria-live="polite">
+          <span id="modeBadge" class="badge">Model: checking…</span>
+          <span id="p50Badge" class="badge">p50: –</span>
+          <span id="p95Badge" class="badge">p95: –</span>
+        </div>
       </div>
-    </div>
+    </header>
 
-    <div class="card" style="display: grid; gap: 0.85rem;">
-      <div class="row">
-        <strong>Article or Headline Text</strong>
-        <div style="display: flex; gap: 0.5rem;">
-          <button type="button" class="ghost" onclick="loadSample('real')">Load Real Sample</button>
-          <button type="button" class="ghost" onclick="loadSample('fake')">Load Fake Sample</button>
-        </div>
+    <section class="card">
+      <h2>Try a sample headline</h2>
+      <div class="presets" id="presets"></div>
+    </section>
+
+    <section class="card" style="display:grid;gap:.8rem">
+      <label for="newsText"><strong>Article or headline text</strong></label>
+      <textarea id="newsText" maxlength="10000" placeholder="Paste a news headline or article body here…"></textarea>
+      <div class="actions">
+        <button type="button" id="analyzeBtn">Analyze credibility</button>
       </div>
-      <textarea id="newsText" placeholder="Paste news headline or article body here..."></textarea>
       <div>
-        <button type="button" onclick="analyzeText()">Analyze Credibility</button>
+        <label for="urlInput"><strong>Or analyze a public article URL</strong></label>
+        <div class="url-row" style="margin-top:.4rem">
+          <input id="urlInput" type="url" inputmode="url" placeholder="https://example.com/news/article" autocomplete="off" />
+          <button type="button" id="urlBtn" class="ghost">Fetch &amp; analyze</button>
+        </div>
+        <p class="muted" style="margin:.4rem 0 0">Only public http(s) pages are fetched. Private and local addresses are blocked.</p>
       </div>
-    </div>
+      <div id="errorMsg" class="error" role="alert"></div>
+    </section>
 
-    <div id="resultCard" class="card" style="display: none;">
+    <section id="resultCard" class="card" style="display:none" aria-live="polite">
       <div class="row">
-        <h2 id="verdictTitle" style="margin: 0;"></h2>
+        <h2 id="verdictTitle" style="margin:0"></h2>
         <span id="confidenceText" class="badge"></span>
       </div>
-      <div class="bar-track">
-        <div id="probBar" class="bar-fill"></div>
+      <div class="gauge" role="img" id="gauge" aria-label="Probability of real versus fake">
+        <div id="gaugeReal" class="real" style="width:50%"></div>
+        <div id="gaugeFake" class="fake" style="width:50%"></div>
       </div>
-      <p id="probDetails" style="margin: 0.25rem 0 0.75rem; color: #475569; font-size: 0.9rem;"></p>
-      <strong>Influential Signal Tokens</strong>
+      <div class="gauge-labels">
+        <span id="realLabel" style="color:var(--real)">Real 50%</span>
+        <span id="fakeLabel" style="color:var(--fake)">Fake 50%</span>
+      </div>
+      <p id="probDetails" class="muted" style="margin:.5rem 0"></p>
+      <div id="sourceInfo" class="muted" style="display:none"></div>
+      <strong>Top influential tokens</strong>
+      <div id="highlighted" class="highlighted" style="display:none"></div>
       <div id="tokensBox" class="tokens"></div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2 style="margin: 0 0 0.5rem; font-size: 1.15rem;">Batch Headline Analysis &amp; CSV Export</h2>
-      <p style="margin: 0 0 0.6rem; color: #475569; font-size: 0.9rem;">Paste multiple headlines (one per line, up to 50) to score in batch.</p>
-      <textarea id="batchText" placeholder="Central Bank report confirmed 2.4% inflation drop&#10;SHOCKING HOAX EXPOSED!! Secret miracle cure!!" style="min-height: 95px;"></textarea>
-      <div style="display: flex; gap: 0.5rem; margin-top: 0.6rem;">
-        <button type="button" onclick="runBatch()">Run Batch Analysis</button>
-        <button type="button" id="downloadCsvBtn" class="ghost" style="display:none;" onclick="downloadBatchCsv()">Download Scored CSV</button>
+    <section class="card">
+      <h2>Batch headline analysis &amp; CSV export</h2>
+      <p class="muted" style="margin:0 0 .6rem">One headline per line, up to 50.</p>
+      <label for="batchText" class="muted">Headlines</label>
+      <textarea id="batchText" style="min-height:95px" placeholder="Central Bank report confirmed 2.4% inflation drop&#10;SHOCKING HOAX EXPOSED!! Secret miracle cure!!"></textarea>
+      <div class="actions" style="margin-top:.6rem">
+        <button type="button" id="batchBtn">Run batch analysis</button>
+        <button type="button" id="downloadCsvBtn" class="ghost" style="display:none">Download scored CSV</button>
       </div>
-      <div id="batchSummary" style="margin-top: 0.75rem; font-size: 0.9rem; color: #334155;"></div>
-      <table id="batchTable" style="display:none; margin-top: 0.5rem;">
-        <thead><tr><th>Headline</th><th>Label</th><th>Confidence</th><th>Latency</th></tr></thead>
-        <tbody id="batchBody"></tbody>
-      </table>
-    </div>
+      <div id="batchSummary" class="muted" style="margin-top:.75rem"></div>
+      <div class="table-wrap">
+        <table id="batchTable" style="display:none;margin-top:.5rem">
+          <thead><tr><th>Headline</th><th>Label</th><th>Confidence</th><th>Latency</th></tr></thead>
+          <tbody id="batchBody"></tbody>
+        </table>
+      </div>
+    </section>
 
-    <div class="card">
-      <h2 style="margin: 0 0 0.75rem; font-size: 1.15rem;">Model Evaluation Benchmark</h2>
-      <table>
-        <thead>
-          <tr><th>Model</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1</th></tr>
-        </thead>
-        <tbody id="metricsBody"></tbody>
-      </table>
-    </div>
-  </div>
+    <section class="card">
+      <h2>Model evaluation benchmark</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Model</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1</th></tr></thead>
+          <tbody id="metricsBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
 
   <script>
-    const SAMPLES = {
-      real: "According to a report published by the Central Bank and university researchers, inflation declined by 2.4 percent in the third quarter based on official Ministry of Finance data.",
-      fake: "SHOCKING HOAX EXPOSED!! Secret miracle cure banned by officials — unbelievable conspiracy confirmed by anonymous aliens!!"
-    };
+    const PRESETS = [
+      { kind: "Credible news", text: "According to a report published by the Central Bank and university researchers, inflation declined by 2.4 percent in the third quarter based on official Ministry of Finance data." },
+      { kind: "Sensational / clickbait", text: "SHOCKING HOAX EXPOSED!! Secret miracle cure banned by officials, unbelievable conspiracy confirmed by anonymous aliens!!" },
+      { kind: "Ambiguous claim", text: "Breaking: new study says a popular daily habit may change how people sleep, experts say more data is needed." }
+    ];
 
-    function loadSample(kind) {
-      document.getElementById("newsText").value = SAMPLES[kind];
-    }
+    const $ = (id) => document.getElementById(id);
+    const escapeHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const pct = (n, d = 1) => (Number(n) * 100).toFixed(d);
 
-    async function init() {
-      try {
-        const h = await fetch("/health").then(r => r.json());
-        document.getElementById("modeBadge").textContent = "Engine: " + h.mode;
-      } catch {}
-      try {
-        const m = await fetch("/metrics").then(r => r.json());
-        const tbody = document.getElementById("metricsBody");
-        tbody.innerHTML = m.benchmarks.map(b =>
-          `<tr><td>${b.model}</td><td>${(b.accuracy*100).toFixed(1)}%</td><td>${(b.precision*100).toFixed(1)}%</td><td>${(b.recall*100).toFixed(1)}%</td><td>${(b.f1*100).toFixed(1)}%</td></tr>`
-        ).join("");
-      } catch {}
-    }
+    function setError(msg) { $("errorMsg").textContent = msg || ""; }
 
-    async function analyzeText() {
-      const text = document.getElementById("newsText").value.trim();
-      if (!text) return;
-      const res = await fetch("/predict", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text })
+    function renderPresets() {
+      const box = $("presets");
+      PRESETS.forEach((p) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "ghost preset";
+        const small = document.createElement("small");
+        small.textContent = p.kind;
+        b.append(small, document.createTextNode(p.text));
+        b.addEventListener("click", () => { $("newsText").value = p.text; setError(""); analyzeText(); });
+        box.appendChild(b);
       });
-      const data = await res.json();
-      const card = document.getElementById("resultCard");
-      card.style.display = "block";
+    }
+
+    async function refreshTelemetry() {
+      try {
+        const m = await fetch("/metrics").then((r) => r.json());
+        $("modeBadge").textContent = "Model tier: " + (m.active_mode || "unknown");
+        const t = m.telemetry || {};
+        $("p50Badge").textContent = "p50: " + (t.p50_ms ?? 0) + " ms";
+        $("p95Badge").textContent = "p95: " + (t.p95_ms ?? 0) + " ms";
+        $("metricsBody").innerHTML = (m.benchmarks || []).map((b) =>
+          `<tr><td>${escapeHtml(b.model)}</td><td>${pct(b.accuracy)}%</td><td>${pct(b.precision)}%</td><td>${pct(b.recall)}%</td><td>${pct(b.f1)}%</td></tr>`
+        ).join("");
+      } catch {
+        $("modeBadge").textContent = "Model tier: unavailable";
+      }
+    }
+
+    function highlight(text, tokens) {
+      const dir = new Map((tokens || []).map((t) => [t.token, t.direction]));
+      if (!dir.size) return "";
+      return text.split(/([A-Za-z']+)/).map((part) => {
+        const d = dir.get(part.toLowerCase());
+        return d ? `<mark class="${d}">${escapeHtml(part)}</mark>` : escapeHtml(part);
+      }).join("");
+    }
+
+    function renderResult(data, analyzedText) {
       const isReal = data.prediction === 1;
-      document.getElementById("verdictTitle").textContent = isReal ? "Likely Real News" : "Likely Fake / Clickbait";
-      document.getElementById("confidenceText").textContent = `${(data.confidence * 100).toFixed(1)}% confidence`;
-      const bar = document.getElementById("probBar");
-      bar.style.width = `${(data.prob_real * 100).toFixed(1)}%`;
-      bar.style.background = isReal ? "#16a34a" : "#dc2626";
-      document.getElementById("probDetails").textContent =
-        `P(Real) = ${(data.prob_real * 100).toFixed(1)}% · P(Fake) = ${(data.prob_fake * 100).toFixed(1)}% · Latency: ${data.inference_ms ?? 0} ms · Mode: ${data.mode}`;
-      const tokensBox = document.getElementById("tokensBox");
-      tokensBox.innerHTML = (data.top_tokens && data.top_tokens.length)
-        ? data.top_tokens.map(t => `<span class="token-${t.direction}">${t.token} (${t.direction})</span>`).join("")
-        : '<span style="color:#64748b;font-size:0.85rem;">No strong lexicon trigger tokens detected.</span>';
+      $("resultCard").style.display = "block";
+      $("verdictTitle").textContent = isReal ? "Likely real news" : "Likely fake / clickbait";
+      $("confidenceText").textContent = pct(data.confidence) + "% confidence";
+      $("gaugeReal").style.width = pct(data.prob_real) + "%";
+      $("gaugeFake").style.width = pct(data.prob_fake) + "%";
+      $("realLabel").textContent = "Real " + pct(data.prob_real) + "%";
+      $("fakeLabel").textContent = "Fake " + pct(data.prob_fake) + "%";
+      $("gauge").setAttribute("aria-label", `Real ${pct(data.prob_real)} percent, fake ${pct(data.prob_fake)} percent`);
+      $("probDetails").textContent = `Latency: ${data.inference_ms ?? 0} ms · Mode: ${data.mode}`;
+      const src = $("sourceInfo");
+      if (data.source_url) {
+        src.style.display = "block";
+        src.textContent = `Source: ${data.source_url} · ${data.extracted_chars} characters extracted`;
+      } else {
+        src.style.display = "none";
+      }
+      const hl = $("highlighted");
+      const html = highlight(analyzedText || "", data.top_tokens);
+      hl.style.display = html ? "block" : "none";
+      hl.innerHTML = html;
+      $("tokensBox").innerHTML = (data.top_tokens && data.top_tokens.length)
+        ? data.top_tokens.map((t) => `<span class="token ${t.direction === "real" ? "real" : "fake"}">${escapeHtml(t.token)} · ${escapeHtml(t.direction)} (${escapeHtml(t.impact)})</span>`).join("")
+        : '<span class="muted">No strong lexicon trigger tokens detected.</span>';
+      $("resultCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    async function postJson(path, body) {
+      const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+      return data;
+    }
+
+    async function withBusy(btn, fn) {
+      btn.disabled = true;
+      setError("");
+      try { await fn(); } catch (e) { setError(e.message); } finally { btn.disabled = false; refreshTelemetry(); }
+    }
+
+    function analyzeText() {
+      const text = $("newsText").value.trim();
+      if (!text) { setError("Enter some text or pick a sample first."); return; }
+      return withBusy($("analyzeBtn"), async () => renderResult(await postJson("/predict", { text }), text));
+    }
+
+    function analyzeUrl() {
+      const url = $("urlInput").value.trim();
+      if (!url) { setError("Enter an article URL first."); return; }
+      return withBusy($("urlBtn"), async () => {
+        const data = await postJson("/predict/url", { url });
+        renderResult(data, data.excerpt || "");
+      });
     }
 
     let lastBatchResults = [];
-    async function runBatch() {
-      const lines = document.getElementById("batchText").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-      if (!lines.length) return;
-      const res = await fetch("/predict/batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ texts: lines })
+    function runBatch() {
+      const lines = $("batchText").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      if (!lines.length) { setError("Enter at least one headline for batch analysis."); return; }
+      return withBusy($("batchBtn"), async () => {
+        const data = await postJson("/predict/batch", { texts: lines });
+        lastBatchResults = data.results || [];
+        $("batchSummary").textContent = `Scored ${data.summary.total} items (${data.summary.real_count} real, ${data.summary.fake_count} fake) in ${data.summary.total_ms} ms.`;
+        $("batchTable").style.display = "table";
+        $("downloadCsvBtn").style.display = "inline-block";
+        $("batchBody").innerHTML = lastBatchResults.map((r) =>
+          `<tr><td>${escapeHtml(r.text)}</td><td>${escapeHtml(r.label)}</td><td>${pct(r.confidence)}%</td><td>${escapeHtml(r.inference_ms)} ms</td></tr>`
+        ).join("");
       });
-      const data = await res.json();
-      if (!res.ok) return;
-      lastBatchResults = data.results || [];
-      document.getElementById("batchSummary").textContent =
-        `Scored ${data.summary.total} items (${data.summary.real_count} Real, ${data.summary.fake_count} Fake) in ${data.summary.total_ms} ms.`;
-      document.getElementById("batchTable").style.display = "table";
-      document.getElementById("downloadCsvBtn").style.display = "inline-block";
-      document.getElementById("batchBody").innerHTML = lastBatchResults.map(r =>
-        `<tr><td>${r.text}</td><td>${r.label}</td><td>${(r.confidence*100).toFixed(1)}%</td><td>${r.inference_ms} ms</td></tr>`
-      ).join("");
+    }
+
+    function csvCell(v) {
+      let s = String(v ?? "");
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // neutralize spreadsheet formulas
+      return `"${s.replace(/"/g, '""')}"`;
     }
 
     function downloadBatchCsv() {
       const header = "text,label,prob_real,confidence,inference_ms";
-      const rows = lastBatchResults.map(r =>
-        `"${String(r.text).replace(/"/g, '""')}",${r.label},${r.prob_real},${r.confidence},${r.inference_ms}`
-      );
+      const rows = lastBatchResults.map((r) => [csvCell(r.text), csvCell(r.label), r.prob_real, r.confidence, r.inference_ms].join(","));
       const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -219,7 +288,13 @@
       URL.revokeObjectURL(url);
     }
 
-    init();
+    $("analyzeBtn").addEventListener("click", analyzeText);
+    $("urlBtn").addEventListener("click", analyzeUrl);
+    $("urlInput").addEventListener("keydown", (e) => { if (e.key === "Enter") analyzeUrl(); });
+    $("batchBtn").addEventListener("click", runBatch);
+    $("downloadCsvBtn").addEventListener("click", downloadBatchCsv);
+    renderPresets();
+    refreshTelemetry();
   </script>
 </body>
 </html>

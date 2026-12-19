@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -61,6 +62,51 @@ class FakeNewsAppTests(unittest.TestCase):
         self.assertEqual(ok_res.status_code, 200)
         body = ok_res.get_json()
         self.assertEqual(body["summary"]["total"], 2)
+
+    def test_predict_url_rejects_unsafe_urls(self) -> None:
+        for bad in (
+            "http://127.0.0.1/",
+            "http://localhost:7860/health",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.5/",
+            "http://[::1]/",
+            "file:///etc/passwd",
+            "ftp://example.com/a",
+            "http://user:pw@example.com/",
+        ):
+            res = self.client.post("/predict/url", json={"url": bad})
+            self.assertEqual(res.status_code, 400, bad)
+
+    def test_predict_url_missing_url(self) -> None:
+        self.assertEqual(self.client.post("/predict/url", json={}).status_code, 400)
+
+    def test_predict_url_extracts_paragraphs_from_mock_html(self) -> None:
+        html = (
+            "<html><head><style>p{color:red}</style></head><body>"
+            "<script>var p='<p>ignored</p>';</script><nav>menu text</nav>"
+            "<p>According to an official report published by university researchers,</p>"
+            "<p>data confirmed the <b>trend</b>.</p></body></html>"
+        )
+        with patch("app._fetch_html", return_value=html):
+            res = self.client.post("/predict/url", json={"url": "https://example.com/story"})
+        self.assertEqual(res.status_code, 200)
+        body = res.get_json()
+        self.assertEqual(body["prediction"], 1)
+        self.assertIn("top_tokens", body)
+        self.assertNotIn("menu text", body["excerpt"])
+        self.assertNotIn("ignored", body["excerpt"])
+        self.assertIn("data confirmed the trend.", body["excerpt"])
+
+    def test_predict_url_no_paragraphs_returns_422(self) -> None:
+        with patch("app._fetch_html", return_value="<html><body><div>x</div></body></html>"):
+            res = self.client.post("/predict/url", json={"url": "https://example.com/"})
+        self.assertEqual(res.status_code, 422)
+
+    def test_resolver_blocks_private_dns_results(self) -> None:
+        fake = [(2, 1, 6, "", ("192.168.1.10", 80))]
+        with patch("app.socket.getaddrinfo", return_value=fake):
+            res = self.client.post("/predict/url", json={"url": "http://internal.example.com/"})
+        self.assertEqual(res.status_code, 400)
 
 
 if __name__ == "__main__":
