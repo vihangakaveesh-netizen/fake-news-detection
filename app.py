@@ -13,14 +13,17 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, abort, jsonify, request, send_from_directory
 from flask_cors import CORS
 
 logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 
-app = Flask(__name__, static_folder=str(BASE_DIR))
+# Static files are served only through the explicit routes below (React build or index.html fallback).
+app = Flask(__name__, static_folder=None)
 CORS(app)
+
+FRONTEND_DIST = Path(os.getenv("FRONTEND_DIST", str(BASE_DIR / "frontend" / "dist")))
 
 MODEL_PATH = os.getenv("MODEL_PATH", str(BASE_DIR / "bert_model_cpu.pkl"))
 TOKENIZER_PATH = os.getenv("TOKENIZER_PATH", str(BASE_DIR / "bert_tokenizer.pkl"))
@@ -149,7 +152,19 @@ def add_security_headers(response):
 
 @app.route("/", methods=["GET"])
 def home():
+    """Serve the React build when present, otherwise the legacy static index.html."""
+    if (FRONTEND_DIST / "index.html").is_file():
+        return send_from_directory(str(FRONTEND_DIST), "index.html")
     return send_from_directory(str(BASE_DIR), "index.html")
+
+
+@app.route("/assets/<path:filename>", methods=["GET"])
+def frontend_assets(filename: str):
+    """Serve hashed Vite assets from frontend/dist/assets (404 when no build exists)."""
+    assets_dir = FRONTEND_DIST / "assets"
+    if not assets_dir.is_dir():
+        abort(404)
+    return send_from_directory(str(assets_dir), filename)
 
 
 @app.route("/health", methods=["GET"])

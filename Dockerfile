@@ -1,3 +1,15 @@
+# Stage 1: build the React + TypeScript SPA
+FROM node:20-alpine AS frontend-build
+
+WORKDIR /frontend
+
+COPY frontend/package*.json ./
+RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+
+COPY frontend/ ./
+RUN npm run build
+
+# Stage 2: Flask + gunicorn runtime
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,6 +24,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt gunicorn
 
 COPY app.py index.html ./
+COPY --from=frontend-build /frontend/dist ./frontend/dist
 RUN chown -R appuser:appuser /app
 
 USER appuser

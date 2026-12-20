@@ -23,6 +23,12 @@ class FakeNewsAppTests(unittest.TestCase):
         self.assertGreaterEqual(len(body["benchmarks"]), 3)
         self.assertIn("telemetry", body)
 
+    def test_home_serves_html(self) -> None:
+        res = self.client.get("/")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("text/html", res.headers["Content-Type"])
+        res.close()
+
     def test_predict_empty_returns_400(self) -> None:
         res = self.client.post("/predict", json={"text": ""})
         self.assertEqual(res.status_code, 400)
