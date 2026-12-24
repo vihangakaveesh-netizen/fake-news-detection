@@ -1,5 +1,5 @@
 # Stage 1: build the React + TypeScript SPA
-FROM node:20-alpine AS frontend-build
+FROM node:26-alpine AS frontend-build
 
 WORKDIR /frontend
 
